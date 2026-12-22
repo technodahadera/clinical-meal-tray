@@ -52,9 +52,11 @@ const $ = (s) => document.querySelector(s),
   ],
   tests = ["שומנים", "חלבונים", "עמילן", "סוכרים"],
   results = ["זוהה", "לא זוהה", "תוצאה לא ברורה"],
-  steps = ["התיק שלנו", "מאגר המזונות", "המגש שלנו", "נימוק ושליחה"],
+  steps = ["התיק שלנו", "הרכבת המגש", "נימוק ושליחה"],
   stages = ["הצטרפות", "חקר והרכבה", "נימוק ושליחה", "הצגת תוצרים", "מסקנה"],
-  qs = [
+  reasonQ =
+    "הסבירו את בחירת המזונות במגש וכיצד הם מתאימים לצורכי המטופל. יישמו את הידע התזונתי שלמדתם בשיעור.",
+  legacyQs = [
     "מה המטופל צריך עכשיו? ציינו פרט מהתיק.",
     "מה מספקים המזונות שבחרתם וכיצד הגוף ישתמש ברכיבים?",
     "האם נדרש מענה נוסף? התייחסו לשאלת החקר בתיק.",
@@ -62,10 +64,10 @@ const $ = (s) => document.querySelector(s),
   fresh = () => ({
     page: 0,
     q: {},
-    ans: ["", "", ""],
-    proof: "",
+    ans: [""],
     compare: [],
     rev: 0,
+    v: 2,
   }),
   empty = () => ({ lab: {}, phase: 0, manual: false }),
   start = () => ({
@@ -76,8 +78,46 @@ const $ = (s) => document.querySelector(s),
     c: -1,
     gen: 0,
   });
-let H = teacher ? read() : null,
-  S = teacher ? start() : read() || start(),
+function answersOf(s) {
+  let a = s?.ans;
+  if (typeof a === "string") return [a];
+  if (!Array.isArray(a) || !a.length) return [""];
+  return a.map((x) => String(x ?? ""));
+}
+function promptsOf(s) {
+  return answersOf(s).length === 3 ? legacyQs : [reasonQ];
+}
+function migrateStudent(s) {
+  if (!s || typeof s !== "object") return start();
+  if (s.v !== 2) {
+    if (s.page >= 3) s.page = 2;
+    else if (s.page === 2) s.page = 1;
+    let old = answersOf(s);
+    s.ans = old.length === 3 ? [old.filter((x) => x.trim()).join("\n")] : [old[0] || ""];
+    s.v = 2;
+  }
+  s.page = [0, 1, 2].includes(s.page) ? s.page : 0;
+  s.q = s.q && typeof s.q === "object" ? s.q : {};
+  s.ans = answersOf(s).length === 3 ? answersOf(s) : [answersOf(s)[0] || ""];
+  if (s.v === 2 && s.ans.length === 3)
+    s.ans = [s.ans.filter((x) => x.trim()).join("\n")];
+  s.compare = Array.isArray(s.compare) ? s.compare : [];
+  s.rev = Number.isSafeInteger(s.rev) ? s.rev : 0;
+  return s;
+}
+function migrateHost(h) {
+  if (!h || typeof h !== "object") return h;
+  for (let t of Object.values(h.teams || {})) {
+    t.q = t.q && typeof t.q === "object" ? t.q : {};
+    t.ans = answersOf(t);
+    if (t.page === 3) t.page = 2;
+    else if (t.page === 2 && t.v !== 2) t.page = 1;
+    t.page = [0, 1, 2].includes(t.page) ? t.page : 0;
+  }
+  return h;
+}
+let H = teacher ? migrateHost(read()) : null,
+  S = teacher ? start() : migrateStudent(read() || start()),
   peer,
   conn,
   online = false,
@@ -130,6 +170,21 @@ function info(i) {
   let [t, a, b, c, d] = cases[i];
   return `${tag("תיק מטופל 0" + (i + 1))}<h2>${t}</h2><p>${a}</p><h3>הנחיות הצוות המטפל</h3><p>${b}</p><h3>המשימה שלכם</h3><p>${c}</p><div class="hint">שאלת חקר · ${d}</div>`;
 }
+function needbar() {
+  let [t, , b, c] = cases[S.c];
+  return `<aside class="needbar panel"><div class="row between"><div>${tag("תיק 0" + (S.c + 1))}<h3>${t}</h3></div><img class="avatar" src="${S.c + 1}.webp" alt=""></div><p><b>צורכי המטופל:</b> ${b}</p><p><b>המשימה:</b> ${c}</p><details><summary>פרטי התיק המלאים</summary>${info(S.c)}</details></aside>`;
+}
+function pager() {
+  let back =
+      S.page > 0
+        ? btn("→ חזרה", "back", "ghost")
+        : '<span class="pager-slot"></span>',
+    fwd =
+      S.page < steps.length - 1
+        ? go("המשך ←", "fwd")
+        : '<span class="pager-slot"></span>';
+  return `<div class="pager row between">${back}<span class="muted">שלב ${S.page + 1} מתוך ${steps.length} · ${steps[S.page]}</span>${fwd}</div>`;
+}
 const pic = (i, m = "") =>
     `<span data-i="${i}" class="pic ${m}" style="background-position:${(i % 5) * 25}% ${Math.floor(i / 5) * 25}%" role="img" aria-label="${F[i].name}"></span>`,
   round = (n) => Math.round(n * 10) / 10,
@@ -143,7 +198,9 @@ const pic = (i, m = "") =>
           `<div><b>${round(n)} ג׳</b><small>${["חלבון", "פחמימות", "שומן"][j]}</small></div>`,
       )
       .join("") +
-    "</div>";
+    "</div>",
+  macros = (v) =>
+    `<small class="macros">${round(v[0])} חלבון · ${round(v[1])} פחמ׳ · ${round(v[2])} שומן</small>`;
 function tray(s, edit = false) {
   let list = ids(s);
   return (
@@ -181,7 +238,20 @@ function findings(i, lab = S.lab) {
 function detail(i) {
   let f = F[i],
     a = findings(i);
-  return `${pic(i)}<h3>${f.name} · ${f.size}</h3>${f.note}${mac(f.v)}<small>אומדן למנה · ${f.src.map((id) => `<a href="https://fdc.nal.usda.gov/food-details/${id}/nutrients" target="_blank" rel="noopener">USDA ${id}</a>`).join(" + ")}</small><div class="hint">${a.some(Boolean) ? a.map((t, j) => t || tests[j] + " · אין ממצא כיתתי").join("<br>") : "אין ממצא כיתתי"}</div>${row(go(S.q[i] ? "הוספת מנה נוספת" : "הוספה למגש", "add:" + i) + btn("בחירת ראיה", "proof:" + i) + btn(S.compare.includes(i) ? "✓ להסרה מההשוואה" : "להשוואה", "compare:" + i))}`;
+  return `${pic(i)}<h3>${f.name} · ${f.size}</h3>${f.note}${mac(f.v)}<small>אומדן למנה · ${f.src.map((id) => `<a href="https://fdc.nal.usda.gov/food-details/${id}/nutrients" target="_blank" rel="noopener">USDA ${id}</a>`).join(" + ")}</small><div class="hint">${a.some(Boolean) ? a.map((t, j) => t || tests[j] + " · אין ממצא כיתתי").join("<br>") : "אין ממצא כיתתי"}</div>${row(go(S.q[i] ? "הוספת מנה נוספת" : "הוספה למגש", "add:" + i) + (S.q[i] ? btn("הסרה מהמגש", "remove:" + i) : "") + btn(S.compare.includes(i) ? "✓ להסרה מההשוואה" : "להשוואה", "compare:" + i))}`;
+}
+function qty(i) {
+  return S.q[i]
+    ? row(
+        btn("−", "minus:" + i) +
+          `<b class="qty">${S.q[i]}</b>` +
+          btn("+", "plus:" + i) +
+          btn("הסרה", "remove:" + i),
+      )
+    : row(
+        btn("＋ הוספה למגש", "add:" + i, "on") +
+          btn(S.compare.includes(i) ? "✓ השוואה" : "השוואה", "compare:" + i),
+      );
 }
 function grid() {
   return (
@@ -194,15 +264,30 @@ function grid() {
         (filter === 3 && !drink(i))
       )
         return "";
-      return `<article class="panel food"><button data-a="detail:${i}">${pic(i)}${f.name}<br><small>${f.size}${lab ? " · נבדק" : ""}</small></button>${row(btn(S.q[i] ? "✓ " + S.q[i] + " +" : "＋ מנה", "add:" + i, "on") + btn(S.compare.includes(i) ? "✓ השוואה" : "השוואה", "compare:" + i))}</article>`;
+      return `<article class="panel food"><button data-a="detail:${i}">${pic(i)}${f.name}<br><small>${f.size}${lab ? " · נבדק" : ""}</small>${macros(f.v)}</button>${qty(i)}</article>`;
     }).join("") || "אין מזונות מתאימים. נסו חיפוש אחר."
   );
 }
 function shop() {
-  return `<div class="shop"><div>${panel(row('<input id="query" aria-label="חיפוש מזון" placeholder="חיפוש מזון…" value="' + esc(query) + '">' + ["הכול", "נבדק בכיתה", "מזון", "שתייה"].map((t, i) => btn(t, "filter:" + i, filter === i ? "on" : "")).join("")) + "<small>לחצו על תמונה לנתוני המנה ולבחירת ראיה. להשוואה סמנו שני מזונות.</small>" + (S.compare.length ? row(S.compare.map((i) => btn(F[i].name + " ×", "compare:" + i)).join("") + (S.compare.length === 2 ? go("הצגת השוואה", "showCompare") : "")) : ""))}<div class="grid">${grid()}</div></div><aside class="side panel"><h3>המגש שלנו</h3>${tray(S)}${go("עריכת המגש ←", "page:2")}<div class="hint">${esc(S.proof) || "בחרו ראיה בכרטיס מזון"}</div></aside></div>`;
+  return (
+    needbar() +
+    `<div class="shop"><div>${panel(row('<input id="query" aria-label="חיפוש מזון" placeholder="חיפוש מזון…" value="' + esc(query) + '">' + ["הכול", "נבדק בכיתה", "מזון", "שתייה"].map((t, i) => btn(t, "filter:" + i, filter === i ? "on" : "")).join("")) + "<small>לחצו על תמונה לנתוני המנה. הוסיפו או הסירו מזון ישירות מהכרטיס. להשוואה סמנו שני מזונות.</small>" + (S.compare.length ? row(S.compare.map((i) => btn(F[i].name + " ×", "compare:" + i)).join("") + (S.compare.length === 2 ? go("הצגת השוואה", "showCompare") : "")) : ""))}<div class="grid">${grid()}</div></div><aside class="side panel"><h3>המגש שלנו</h3>${tray(S, true)}${S.c === 0 ? "<p>זכרו להשוות את המעדן המועשר למקור חלבון אחר.</p>" : ""}<small>אפשר לחזור לתיק המטופל בכל רגע בלי לאבד את המגש.</small></aside></div>`
+  );
 }
 function report(s, reveal = true, n = "") {
-  return `<h2>${n}תיק 0${s.c + 1} · ${cases[s.c][0]}</h2>${tray(s)}<div class="hint">ראיה · ${esc(s.proof)}</div>${reveal ? s.ans.map((a, i) => "<b>" + qs[i] + "</b><p>" + esc(a) + "</p>").join("") : ""}`;
+  let ans = answersOf(s),
+    prompts = promptsOf(s);
+  return (
+    `<h2>${n}תיק 0${s.c + 1} · ${cases[s.c][0]}</h2>${tray(s)}` +
+    (reveal
+      ? ans
+          .map(
+            (a, i) =>
+              "<b>" + (prompts[i] || reasonQ) + "</b><p>" + esc(a) + "</p>",
+          )
+          .join("")
+      : "")
+  );
 }
 function intro() {
   let call =
@@ -269,7 +354,7 @@ function student() {
     steps
       .map((t, i) =>
         btn(
-          t + (i === 2 ? " (" + ids(S).length + ")" : ""),
+          t + (i === 1 ? " (" + ids(S).length + ")" : ""),
           "page:" + i,
           S.page === i ? "btn" : "",
         ),
@@ -279,45 +364,25 @@ function student() {
   return (
     pre +
     nav +
-    (S.page
-      ? "<details><summary>מה המטופל צריך? · " +
-        cases[S.c][0] +
-        "</summary>" +
-        panel(info(S.c)) +
-        "</details>"
-      : "") +
+    pager() +
     [
       S.page === 0 &&
         panel(
-          `<div class="portrait"><img src="${S.c + 1}.webp" alt="המטופל"><div>${info(S.c)}${go("למאגר המזונות ←", "page:1")}</div></div>`,
+          `<div class="portrait"><img src="${S.c + 1}.webp" alt="המטופל"><div>${info(S.c)}${go("להרכבת המגש ←", "page:1")}</div></div>`,
         ),
       S.page === 1 && shop(),
       S.page === 2 &&
         panel(
-          "<h2>המגש שלנו</h2>" +
-            tray(S, true) +
-            (S.c === 0
-              ? "<p>זכרו להשוות את המעדן המועשר למקור חלבון אחר.</p>"
-              : "") +
-            row(btn("למאגר המזונות", "page:1") + go("בדיקת המגש ←", "check")),
-        ),
-      S.page === 3 &&
-        panel(
-          "<h2>נימוק קבוצתי</h2>" +
+          '<div class="reason"><h2>נימוק קבוצתי</h2><div class="reason-grid"><div>' +
+            `<label>${reasonQ}<textarea rows="6" maxlength="700" id="ans0">${esc(answersOf(S)[0])}</textarea></label>` +
+            row(
+              btn("→ חזרה להרכבת המגש", "back") +
+                go(live ? "שליחת המגש למדריך" : "סיום התרגול", "submit"),
+            ) +
+            "</div><div>" +
+            needbar() +
             tray(S) +
-            '<div class="hint">' +
-            cases[S.c][4] +
-            "</div>" +
-            qs
-              .map(
-                (q, i) =>
-                  `<label>${i + 1}. ${q}<textarea rows="2" maxlength="450" id="ans${i}">${esc(S.ans[i])}</textarea></label>`,
-              )
-              .join("") +
-            "<p>" +
-            esc(S.proof) +
-            "</p>" +
-            row(btn("צרפו ראיה", "evidence") + go("תצוגה מקדימה", "preview")),
+            "</div></div></div>",
         ),
     ][S.page]
   );
@@ -329,6 +394,13 @@ function ready(s) {
     : !list.some(drink)
       ? "מה ילווה את הארוחה? בחרו משקה"
       : "";
+}
+function goPage(i) {
+  if (i === 2 && ready(S)) {
+    toast(ready(S));
+    i = 1;
+  }
+  S.page = i;
 }
 function studentAction(a, i) {
   switch (a) {
@@ -342,20 +414,18 @@ function studentAction(a, i) {
       if (S.c === -1) S.picking = true;
       break;
     case "choose":
-      return modal(
-        "תיק 0" + (i + 1),
-        cases[i][0] + "<br>" + go("אישור תיק", "pick:" + i),
-      );
-    case "pick":
       S.c = i;
       S.picking = false;
+      S.page = 0;
       break;
     case "page":
-      if (i === 3 && ready(S)) {
-        toast(ready(S));
-        i = 2;
-      }
-      S.page = i;
+      goPage(i);
+      break;
+    case "back":
+      S.page = Math.max(0, S.page - 1);
+      break;
+    case "fwd":
+      goPage(Math.min(steps.length - 1, S.page + 1));
       break;
     case "detail":
       return modal(
@@ -386,65 +456,30 @@ function studentAction(a, i) {
       let q =
         (S.q[i] || 0) + { add: 1, plus: 0.5, minus: -0.5, remove: -100 }[a];
       if (q > 0) S.q[i] = Math.min(20, q);
-      else {
-        delete S.q[i];
-        if (S.ref === i && !confirm("להשאיר את הראיה לצורך השוואה?"))
-          S.proof = "";
-      }
+      else delete S.q[i];
       if (a === "add") toast(F[i].name + " · נוסף למגש");
       break;
     }
-    case "check":
+    case "submit": {
       if (ready(S)) {
         toast(ready(S));
         S.page = 1;
-        query = "";
-        filter = ids(S).some(drink) ? 2 : 3;
-      } else S.page = 3;
-      break;
-    case "evidence":
-      return modal(
-        "מאיזה מזון תבחרו ראיה?",
-        row(
-          [...new Set([...ids(S), ...F.keys()])]
-            .map((j) => btn(F[j].name, "proof:" + j))
-            .join(""),
-        ),
-      );
-    case "proof":
-      return modal(
-        "בחרו נתון · " + F[i].name,
-        proofs(i)
-          .map((t, k) => "<p>" + btn(t, "use:" + (i * 10 + k)) + "</p>")
-          .join(""),
-      );
-    case "use":
-      S.ref = Math.floor(i / 10);
-      S.proof = proofs(S.ref)[i % 10];
-      toast("הראיה נשמרה לנימוק");
-      break;
-    case "preview": {
-      let j = S.ans.findIndex((x) => !x.trim());
-      if (j !== -1) {
-        $("#ans" + j).focus();
-        return toast("השלימו את שאלה " + (j + 1));
+        break;
       }
-      if (!S.proof) return studentAction("evidence");
-      return modal(
-        "בדיקה לפני הגשה",
-        report(S) + go(live ? "שליחת המגש למדריך" : "סיום התרגול", "submit"),
-      );
-    }
-    case "submit":
-      if (S.closed) {
-        dlg.close();
-        return toast("ההגשות סגורות");
+      let text = answersOf(S)[0].trim();
+      if (!text) {
+        $("#ans0")?.focus();
+        return toast("כתבו נימוק לפני השליחה");
       }
+      if (S.closed) return toast("ההגשות סגורות");
+      S.ans = [text];
       S.pending = live;
       S.done = !live;
       break;
+    }
     case "edit":
       S.done = false;
+      S.page = 2;
       break;
     case "retry":
       send();
@@ -470,18 +505,8 @@ function studentAction(a, i) {
   save();
   send();
   paint();
-  if (["page", "check", "begin", "pick", "submit"].includes(a)) scrollTo(0, 0);
-}
-function proofs(i) {
-  let f = F[i];
-  return [
-    ...["חלבון", "פחמימות", "שומן"].map(
-      (n, j) => f.name + " · " + f.size + " · " + round(f.v[j]) + " גרם " + n,
-    ),
-    ...findings(i)
-      .filter(Boolean)
-      .map((t) => f.name + " · " + t),
-  ];
+  if (["page", "back", "fwd", "begin", "choose", "submit"].includes(a))
+    scrollTo(0, 0);
 }
 const teams = () => Object.values(H.teams),
   joinURL = () =>
@@ -507,17 +532,22 @@ function qr() {
     " צוותים</h3></div>"
   );
 }
+function stepLabel(t) {
+  if (t.done) return "הוגש";
+  let p = t.page === 3 ? 2 : t.page;
+  return steps[p] || steps[0];
+}
 function board() {
   if (!H)
     return (
       hero(
         "עמדת המדריך",
-        "מגש בהזמנה רפואית · 18 דקות · 4–5 תלמידים לצוות. פתחו חדר חדש והשאירו לשונית זו פתוחה. הקרינו לכיתה רק את חלון ההקרנה.",
+        "מגש בהזמנה רפואית · 10–15 דקות · 4–5 תלמידים לצוות. פתחו חדר חדש והשאירו לשונית זו פתוחה. הקרינו לכיתה רק את חלון ההקרנה.",
         row(go("פתיחת חדר והצגת QR", "new") + btn("הדגמה במחשב זה", "demo")),
       ) +
       cards() +
       panel(
-        "<h3>לפני שמתחילים</h3>הכינו טאבלט לכל צוות, מחשב ומקרן. הורידו קובץ CSV מהמעבדה לתזונה קלינית או המשיכו עם נתוני המנות בלבד. כל צוות יקבל תיק ויגיש ארוחה עם נימוק. אין צורך במזון אמיתי.",
+        "<h3>לפני שמתחילים</h3>הכינו טאבלט לכל צוות, מחשב ומקרן. הורידו קובץ CSV מהמעבדה לתזונה קלינית או המשיכו עם נתוני המנות בלבד. כל צוות יקבל תיק, ירכיב מגש ויגיש ארוחה עם נימוק. אין צורך במזון אמיתי.",
       )
     );
   let all = teams(),
@@ -582,7 +612,7 @@ function board() {
             (list
               .map(
                 (t) =>
-                  `<div class="team"><div class="row between"><b>צוות ${t.n}</b>${tag(t.done ? "הוגש" : steps[t.page], t.done ? "ok" : "")}</div>${ids(t).length} פריטים · ${ids(t).some(drink) ? "כולל שתייה" : "חסרה שתייה"}<br><small>${links[t.n]?.open ? "מחובר" : "מנותק"} · עדכון ${new Date(t.time).toLocaleTimeString("he-IL")}</small>${t.help ? tag("עזרה", "warn") : t.fix ? tag("בקשת תיקון", "warn") : ""}${row(btn("פרטים ומשוב", "team:" + t.n) + btn("שיבוץ", "assign:" + t.n))}</div>`,
+                  `<div class="team"><div class="row between"><b>צוות ${t.n}</b>${tag(stepLabel(t), t.done ? "ok" : "")}</div>${ids(t).length} פריטים · ${ids(t).some(drink) ? "כולל שתייה" : "חסרה שתייה"}<br><small>${links[t.n]?.open ? "מחובר" : "מנותק"} · עדכון ${new Date(t.time).toLocaleTimeString("he-IL")}</small>${t.help ? tag("עזרה", "warn") : t.fix ? tag("בקשת תיקון", "warn") : ""}${row(btn("פרטים ומשוב", "team:" + t.n) + btn("שיבוץ", "assign:" + t.n))}</div>`,
               )
               .join("") || "<p>טרם שובץ צוות</p>"),
         );
@@ -791,7 +821,7 @@ async function hostAction(a, i) {
         return;
       t.archive = [
         ...(t.archive || []),
-        { c: t.c, q: t.q, ans: t.ans, proof: t.proof },
+        { c: t.c, q: t.q, ans: t.ans, proof: t.proof || "" },
       ];
       Object.assign(t, fresh(), {
         gen: t.gen + 1,
@@ -933,6 +963,12 @@ function receive(c, m) {
       if (!ended) paint();
     });
   }
+  let ans = Array.isArray(m.ans)
+      ? m.ans
+      : typeof m.ans === "string"
+        ? [m.ans]
+        : null,
+    page = m.page === 3 ? 2 : m.page;
   if (
     m.gen === t.gen &&
     Number.isSafeInteger(m.rev) &&
@@ -947,32 +983,33 @@ function receive(c, m) {
         v <= 20 &&
         Number.isInteger(v * 2),
     ) &&
-    Array.isArray(m.ans) &&
-    m.ans.length === 3 &&
-    m.ans.every((a) => typeof a === "string" && a.length <= 450) &&
-    typeof m.proof === "string" &&
-    m.proof.length < 600 &&
-    [0, 1, 2, 3].includes(m.page)
+    ans &&
+    (ans.length === 1 || ans.length === 3) &&
+    ans.every((a) => typeof a === "string" && a.length <= 900) &&
+    (m.proof == null ||
+      (typeof m.proof === "string" && m.proof.length < 600)) &&
+    [0, 1, 2].includes(page)
   ) {
     if (t.c < 0 && H.phase && [0, 1, 2].includes(m.c)) t.c = m.c;
     if (t.done) t.fix = !!m.fix;
     else if (t.c === m.c && m.rev > t.rev) {
       Object.assign(t, {
-        page: m.page,
+        page,
         q: m.q,
-        ans: m.ans,
-        proof: m.proof,
+        ans,
+        proof: typeof m.proof === "string" ? m.proof : "",
         rev: m.rev,
         help: !!m.help,
         time: Date.now(),
+        v: 2,
       });
       if (
         m.pending &&
         !H.closed &&
         t.c >= 0 &&
         !ready(t) &&
-        t.proof &&
-        t.ans.every((a) => a.trim())
+        answersOf(t).some((a) => a.trim()) &&
+        answersOf(t).every((a) => a.trim())
       )
         t.done = true;
     }
@@ -1058,8 +1095,21 @@ function send() {
   if (!live || teacher || !S.n || ended) return;
   save();
   if (conn?.open) {
-    let { n, id, gen, c, page, q, ans, rev, help, proof, pending, fix } = S;
-    conn.send({ n, id, gen, c, page, q, ans, rev, help, proof, pending, fix });
+    let { n, id, gen, c, page, q, ans, rev, help, pending, fix } = S;
+    conn.send({
+      n,
+      id,
+      gen,
+      c,
+      page,
+      q,
+      ans: answersOf(S),
+      rev,
+      help,
+      proof: "",
+      pending,
+      fix,
+    });
   }
   tick();
 }
@@ -1144,7 +1194,7 @@ function paint() {
   }
   main.innerHTML = teacher ? board() : student();
   tick();
-  if (id && /^ans[012]$|^query$/.test(id) && document.getElementById(id)) {
+  if (id && /^(ans0|query)$/.test(id) && document.getElementById(id)) {
     let target = document.getElementById(id);
     target.focus();
     target.setSelectionRange(pos, pos);
@@ -1165,8 +1215,8 @@ document.addEventListener("input", (e) => {
     query = el.value.trim();
     $(".grid").innerHTML = grid();
   }
-  if (/^ans[012]$/.test(el.id)) {
-    S.ans[+el.id[3]] = el.value;
+  if (el.id === "ans0") {
+    S.ans = [el.value];
     S.rev++;
     save();
     clearTimeout(saveTimer);
