@@ -407,10 +407,34 @@ h2 {
   background: #fff1d7;
 }
 .strip {
-  margin-bottom: 16px;
+  margin-bottom: 10px;
 }
 .strip button {
   flex: auto;
+}
+.pager {
+  margin-bottom: 16px;
+  gap: 12px;
+  flex-wrap: nowrap;
+}
+.pager .muted {
+  flex: 1;
+  text-align: center;
+}
+.pager-slot {
+  min-width: 7.5rem;
+}
+.needbar {
+  margin-bottom: 16px;
+  position: sticky;
+  top: 88px;
+  z-index: 2;
+}
+.needbar h3 {
+  margin: 6px 0 0;
+}
+.needbar p {
+  margin-bottom: 0.4em;
 }
 .shop {
   grid-template-columns: minmax(0, 1fr) 305px;
@@ -517,8 +541,7 @@ dialog::backdrop {
 output:not(:empty) {
   position: fixed;
   bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
+  inset-inline-start: 24px;
   background: var(--navy);
   color: white;
   padding: 14px 22px;
@@ -526,6 +549,26 @@ output:not(:empty) {
   border-radius: 14px;
   min-width: 260px;
   text-align: center;
+}
+.reason-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 16px;
+  align-items: start;
+}
+.reason .needbar {
+  margin-bottom: 10px;
+  padding: 14px 16px;
+}
+.reason .tray {
+  margin: 8px 0;
+  padding: 10px;
+}
+.reason .tray .pic {
+  width: 58px;
+}
+.reason .mac {
+  margin: 6px 0 10px;
 }
 .qr {
   text-align: center;
@@ -598,7 +641,8 @@ details {
   .two,
   .portrait,
   .hero,
-  .shop {
+  .shop,
+  .reason-grid {
     grid-template-columns: 1fr;
   }
   .hero img {
@@ -614,7 +658,8 @@ details {
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .side {
+  .side,
+  .needbar {
     position: static;
     max-height: none;
   }
@@ -629,6 +674,25 @@ details {
   .strip button {
     font-size: 0.84rem;
     padding: 6px;
+  }
+  .pager {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--bg);
+    padding: 6px 0;
+  }
+  output:not(:empty) {
+    inset-inline-start: 12px;
+    inset-inline-end: auto;
+    min-width: 0;
+    max-width: calc(100% - 24px);
+  }
+  .pager .muted {
+    font-size: 0.82rem;
+  }
+  .pager-slot {
+    min-width: 0;
   }
   .wrap,
   .top-inner {
@@ -721,6 +785,19 @@ details {
 }
 .food small {
   font-weight: 400;
+}
+.food .macros {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+.qty {
+  min-width: 1.6rem;
+  text-align: center;
+}
+.food .row {
+  gap: 6px;
 }
 .food button:hover .pic {
   transform: scale(1.035);
